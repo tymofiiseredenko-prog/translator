@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live translator</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2317352e'/><path d='M8 13v6M13 9v14M18 12v8M23 14v4' stroke='%235fd0b5' stroke-width='2.5' stroke-linecap='round'/></svg>">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #121313; --side: #0d0e0e; --raised: #1b1c1c; --hover: #242626;
+    --line: rgb(255 255 255 / .08); --line-strong: rgb(255 255 255 / .16);
+    --text: #eceeed; --soft: #a9afac; --muted: #838a87;
+    --accent: #5fd0b5; --accent-deep: #17352e; --on-accent: #08201a; --live: #ff7a66;
+    --ease: cubic-bezier(.2, 0, 0, 1);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: grid; grid-template-columns: 264px minmax(0, 1fr); overflow: hidden;
+    font: 14px/20px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    color: var(--text); background: var(--bg);
+  }
+  svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button, summary {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 12px;
+    border: 1px solid var(--line); border-radius: 8px; background: transparent; cursor: pointer; white-space: nowrap;
+    transition: background-color 120ms var(--ease), border-color 120ms var(--ease);
+  }
+  button:hover, summary:hover { background: var(--hover); border-color: var(--line-strong); }
+  button:disabled { opacity: .4; pointer-events: none; }
+  button.icon { width: 36px; padding: 0; flex: none; }
+  button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.main:hover { background: #7bdcc4; }
+  button.stop { border-color: var(--live); color: var(--live); font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Sidebar */
+  aside { display: flex; flex-direction: column; min-height: 0; background: var(--side); border-right: 1px solid var(--line); padding: 16px 12px; }
+  .brand { display: flex; align-items: center; gap: 8px; height: 24px; margin: 0 8px 16px; font-size: 15px; font-weight: 600; }
+  .brand svg { width: 20px; height: 20px; stroke: var(--accent); stroke-width: 2; fill: none; stroke-linecap: round; }
+  #search { width: 100%; height: 36px; margin: 8px 0 16px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; }
+  #list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+  #list li { position: relative; margin-bottom: 4px; }
+  #list .open { display: block; width: 100%; height: 52px; padding: 6px 40px 6px 12px; text-align: left; border-color: transparent; }
+  #list .open[aria-current=true] { background: var(--raised); border-color: var(--line); }
+  #list .open b, #list .open span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  #list .open b { font-weight: 500; }
+  #list .open span { color: var(--muted); font-size: 12px; line-height: 18px; }
+  #list .del { position: absolute; right: 8px; top: 10px; width: 32px; height: 32px; padding: 0; border-color: transparent; color: var(--muted); opacity: 0; }
+  #list li:hover .del, #list .del:focus-visible { opacity: 1; }
+  #list .none { color: var(--muted); padding: 0 12px; }
+
+  /* Main */
+  main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .top { display: flex; align-items: center; gap: 8px; padding: 12px 24px; border-bottom: 1px solid var(--line); }
+  #menu { display: none; }
+  #title { flex: 1; min-width: 0; height: 36px; padding: 0 8px; margin-left: -8px; border: 0; border-radius: 8px; background: transparent; font-size: 16px; font-weight: 600; text-overflow: ellipsis; }
+  #title:hover { background: var(--raised); }
+  details { position: relative; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  .menu { position: absolute; right: 0; top: 40px; z-index: 5; width: 232px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--raised); box-shadow: 0 8px 24px rgb(0 0 0 / .4); }
+  .menu button { width: 100%; justify-content: flex-start; border-color: transparent; }
+
+  #names .menu { width: 304px; padding: 16px; }
+  #names label { font-weight: 600; }
+  #names textarea { display: block; width: 100%; margin: 8px 0; padding: 8px 12px; resize: vertical; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); }
+  #names p { margin: 0; color: var(--soft); font-size: 12px; line-height: 16px; }
+
+  .langs, .row { display: grid; grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; }
+  .langs { align-items: center; padding: 8px 24px; border-bottom: 1px solid var(--line); }
+  .langs div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  select { height: 36px; min-width: 136px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); font-weight: 600; cursor: pointer; }
+  #to { color: var(--accent); }
+  #autoNote { color: var(--soft); }
+
+  #banner { display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: var(--accent-deep); }
+  #banner p { margin: 0; flex: 1; }
+  #banner.bad { background: #46201a; }
+
+  #log { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 24px 24px; }
+  .row { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .row .when { height: 24px; padding: 0; display: flex; align-items: center; justify-content: flex-start; border: 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .row button.when:hover { background: transparent; color: var(--accent); }
+  .row p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 17px; line-height: 24px; }
+  .row .src { color: var(--soft); }
+  .row .dst { font-weight: 500; }
+  .row small { display: none; font-size: 12px; line-height: 20px; color: var(--muted); }
+  .both .row small { display: block; }
+  .row.live .when, .row.playing .when, .row.playing .dst { color: var(--accent); }
+  #empty { max-width: 464px; margin: 12vh auto 0; text-align: center; }
+  #empty h1 { margin: 0 0 8px; font-size: 24px; line-height: 32px; font-weight: 600; }
+  #empty p { margin: 0; color: var(--soft); font-size: 15px; line-height: 24px; }
+
+  /* Control deck */
+  .deck { padding: 16px 24px; border-top: 1px solid var(--line); background: var(--side); }
+  #type { display: block; width: 100%; height: 44px; max-height: 140px; resize: none; padding: 11px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); font-size: 15px; }
+  #type::placeholder, #search::placeholder, #title::placeholder { color: var(--muted); }
+  .controls { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  #wave { flex: 1; min-width: 0; height: 40px; margin: 0 8px; cursor: pointer; }
+  #clock { font-variant-numeric: tabular-nums; color: var(--soft); min-width: 40px; text-align: right; }
+  .status { display: flex; justify-content: space-between; gap: 16px; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 16px; min-height: 16px; }
+  #speed { white-space: nowrap; }
+  #msg.bad { color: var(--live); }
+
+  @media (max-width: 820px) {
+    body { grid-template-columns: minmax(0, 1fr); }
+    aside { display: none; position: fixed; inset: 0 auto 0 0; width: 280px; z-index: 10; }
+    body.side aside { display: flex; }
+    #menu { display: inline-flex; }
+    .top, .langs, #banner, #log, .deck { padding-left: 16px; padding-right: 16px; }
+    .langs { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 8px; }
+    .langs > span { display: none; }
+    select { min-width: 0; flex: 1; }
+    .row { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+    .text { display: none; }
+  }
+  @media (max-width: 480px) { .controls { flex-wrap: wrap; } #wave { order: 9; flex-basis: 100%; margin: 0; } #clock { margin-left: auto; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></symbol>
+  <symbol id="i-screen" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="m16 3 4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-captions" viewBox="0 0 24 24"><rect width="18" height="14" x="3" y="5" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1 0-4h14M9 8h6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+</svg>
+
+<aside>
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M9 6v12M14 8v8M19 10v4"/></svg>Live translator</div>
+  <button id="new"><svg class="i"><use href="#i-plus"/></svg>New session</button>
+  <input id="search" type="search" placeholder="Search sessions" aria-label="Search sessions">
+  <ul id="list"></ul>
+</aside>
+
+<main>
+  <div class="top">
+    <button id="menu" class="icon" aria-label="Sessions"><svg class="i"><use href="#i-menu"/></svg></button>
+    <input id="title" aria-label="Session title" placeholder="New session" maxlength="80">
+    <button id="subs" aria-label="Floating subtitles" title="Show subtitles on top of other windows"><svg class="i"><use href="#i-captions"/></svg><span class="text">Floating subtitles</span></button>
+    <details id="names">
+      <summary aria-label="Names and words"><svg class="i"><use href="#i-book"/></svg><span class="text">Names</span></summary>
+      <div class="menu">
+        <label for="words">Names and special words</label>
+        <textarea id="words" rows="4" spellcheck="false" placeholder="Olena, Kharkiv, Zoom"></textarea>
+        <p>Separate them with commas. Write each one the way it is spelled in English or in Russian. Works from the next time you start listening, but not for Ukrainian.</p>
+      </div>
+    </details>
+    <details id="export">
+      <summary aria-label="Export"><svg class="i"><use href="#i-download"/></svg><span class="text">Export</span></summary>
+      <div class="menu">
+        <button data-x="copy">Copy translation</button>
+        <button data-x="txt">Text, both languages (.txt)</button>
+        <button data-x="srt">Subtitles (.srt)</button>
+        <button data-x="audio">Recording (.webm)</button>
+      </div>
+    </details>
+  </div>
+
+  <div class="langs">
+    <span></span>
+    <div>
+      <select id="from" aria-label="Spoken language"></select>
+      <button id="flip" class="icon" aria-label="Swap languages" title="Swap languages (Alt+S)"><svg class="i"><use href="#i-swap"/></svg></button>
+    </div>
+    <div><select id="to" aria-label="Translate into"></select><span id="autoNote">English into Russian. Russian and Ukrainian into English</span></div>
+  </div>
+
+  <div id="banner" hidden><p id="bannerText"></p><button id="setup" class="main">Download</button></div>
+
+  <div id="log">
+    <div id="empty">
+      <h1>Speak, play or type something</h1>
+      <p>The translation appears next to the original while it is still being said. When the other person talks, press swap and carry on.</p>
+    </div>
+  </div>
+
+  <div class="deck">
+    <textarea id="type" rows="1" aria-label="Type to translate" spellcheck="false"></textarea>
+    <div class="controls">
+      <button id="micBtn" class="main" title="Start or stop (Space)"><svg class="i"><use href="#i-mic"/></svg>Microphone</button>
+      <button id="pcBtn"><svg class="i"><use href="#i-screen"/></svg>Computer audio</button>
+      <button id="stopBtn" class="stop" title="Stop (Space)" hidden><svg class="i"><use href="#i-stop"/></svg>Stop</button>
+      <button id="playBtn" class="icon" aria-label="Play recording" disabled><svg class="i"><use href="#i-play"/></svg></button>
+      <canvas id="wave" aria-hidden="true"></canvas>
+      <span id="clock">0:00</span>
+    </div>
+    <div class="status"><span id="msg" role="status">Starting…</span><span id="speed"></span></div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const LANGS = {
+  en: { name: 'English', speech: 'en-US', hello: 'Hello.' },
+  ru: { name: 'Russian', speech: 'ru-RU', hello: 'Привет.' },
+  uk: { name: 'Ukrainian', speech: 'uk-UA', hello: 'Привіт.' },
+};
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const onPc = lang => ({ langs: [LANGS[lang].speech], processLocally: true });
+const speechState = async lang => SR?.available ? SR.available(onPc(lang)).catch(() => 'unavailable') : 'unavailable';
+
+const AUTO = { en: 'ru', ru: 'en', uk: 'en' };   // in automatic mode: spoken language -> translation
+let from = localStorage.spoken in LANGS ? localStorage.spoken : 'auto';
+let to = localStorage.target in LANGS && localStorage.target !== from ? localStorage.target : from === 'ru' ? 'en' : 'ru';
+let doc, docs = [], live = null, draft = null;
+const rows = new WeakMap();   // line -> its elements on screen
+
+function say(text, bad = false) { $('msg').textContent = text; $('msg').classList.toggle('bad', bad); }
+const two = n => String(n).padStart(2, '0');
+function mmss(s) {
+  s = Math.max(0, Math.floor(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return (h ? h + ':' + two(m) : m) + ':' + two(s % 60);
+}
+
+/* ---------- Translation: newest line first, finished sentences are never redone ---------- */
+const splitter = new Intl.Segmenter('en', { granularity: 'sentence' });
+const engines = new Map(), ready = new Map(), cache = new Map(), queue = new Set();
+let pumping = false;
+
+function engine(a, b) {
+  const key = a + b;
+  if (!engines.has(key)) {
+    const made = Translator.create({
+      sourceLanguage: a, targetLanguage: b,
+      monitor: m => m.addEventListener('downloadprogress', e => {
+        if (!$('banner').hidden && e.loaded > 0 && e.loaded < 1) $('bannerText').textContent = `Downloading ${LANGS[a].name} to ${LANGS[b].name}: ${Math.round(e.loaded * 100)}%`;
+      }),
+    }).then(async t => {
+      await t.translate(LANGS[a].hello);      // warm up
+      ready.set(key, t);
+      doc.lines.filter(l => !l.dst && l.from + l.to === key).forEach(translate);   // lines that were waiting
+    });
+    made.catch(() => engines.delete(key));
+    engines.set(key, made);
+  }
+  return engines.get(key);
+}
+
+function translate(line) {
+  if (!queue.has(line)) line.asked = performance.now();
+  queue.add(line);
+  pump();
+}
+
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  while (queue.size) {
+    const line = [...queue].at(-1);
+    queue.delete(line);
+    const asked = line.asked, t = ready.get(line.from + line.to);
+    if (!t) { engine(line.from, line.to).catch(() => {}); continue; }   // comes back once the language is ready
+    try {
+      let out = '', worked = false;
+      for (const { segment } of splitter.segment(line.src)) {
+        const text = segment.trim(), key = line.from + line.to + text;
+        if (!text) { out += segment; continue; }
+        let done = cache.get(key);
+        if (done === undefined) {
+          done = (await t.translate(text)).trim();
+          if (cache.size > 5000) cache.clear();
+          cache.set(key, done);
+          worked = true;
+        }
+        out += done + segment.slice(segment.trimEnd().length);
+        if (worked && !line.steady) setDst(line, out);
+        if (queue.has(line)) break;          // newer words arrived
+      }
+      if (!queue.has(line)) {
+        setDst(line, out.trim());
+        if (worked) $('speed').textContent = `Translated in ${Math.round(performance.now() - asked)} ms`;
+        if (line.saveDoc) { save(line.saveDoc); delete line.saveDoc; }
+      }
+    } catch (e) {
+      say('Translation failed: ' + e.message, true);
+    }
+  }
+  pumping = false;
+}
+
+/* ---------- One-time downloads ---------- */
+// Chrome allows one download per click, so translation comes first and offline speech second.
+async function checkPacks() {
+  const a = from, b = to, changed = () => a !== from || b !== to;
+  if (!('Translator' in window)) return banner('Open this page in desktop Chrome. This browser has no built-in translator.', null, true);
+  const pairs = a === 'auto' ? Object.entries(AUTO) : [[a, b]];
+  for (const [x, y] of pairs) {
+    const name = `${LANGS[x].name} to ${LANGS[y].name}`;
+    const state = await Translator.availability({ sourceLanguage: x, targetLanguage: y });
+    if (changed()) return;
+    if (state === 'unavailable') return banner(`Chrome cannot translate ${name} on this computer.`, null, true);
+    const slow = setTimeout(() => changed() || banner(`Downloading ${name}. This happens once and can take a minute or two.`), 500);
+    try {
+      await engine(x, y);
+    } catch (e) {
+      if (changed()) return;
+      return e.name === 'NotAllowedError'
+        ? banner(`${name} needs a one-time download. After that it works offline.`, checkPacks)
+        : banner(`Download failed: ${e.message}`, checkPacks, true);
+    } finally { clearTimeout(slow); }
+    if (changed()) return;
+  }
+  if (a !== 'auto') engine(b, a).catch(() => {});               // the same download covers the other direction
+  else try { await detector(); } catch (e) {
+    if (changed()) return;
+    return banner('Telling languages apart needs a small one-time download.', checkPacks);
+  }
+
+  const spoken = a === 'auto' ? Object.keys(AUTO) : [a];
+  const states = await Promise.all(spoken.map(speechState));
+  if (changed()) return;
+  $('banner').hidden = true;
+  const missing = spoken.find((l, i) => states[i] === 'downloadable' || states[i] === 'downloading');
+  if (missing) {
+    const name = LANGS[missing].name;
+    banner(`Download spoken ${name} to recognise it on this computer. Until then Google recognises it online.`, async () => {
+      banner(`Downloading spoken ${name}…`);
+      try { await SR.install(onPc(missing)); } catch (e) { say('Download failed: ' + e.message, true); }
+      checkPacks();
+    });
+  }
+  if (!session) say(readyText());
+}
+const readyText = () => from === 'auto' ? 'Ready. In automatic mode everything said is also sent to Google, which is needed to recognise Ukrainian.'
+  : from === 'uk' ? 'Ready. Spoken Ukrainian is recognised online by Google, because Chrome has no offline version.' : 'Ready';
+
+function banner(text, action = null, bad = false) {
+  $('bannerText').textContent = text;
+  $('setup').hidden = !action;
+  $('setup').onclick = action && (() => action());
+  $('banner').classList.toggle('bad', bad);
+  $('banner').hidden = false;
+}
+
+/* ---------- Languages ---------- */
+$('from').add(new Option('Automatic', 'auto'));
+for (const [code, l] of Object.entries(LANGS)) { $('from').add(new Option(l.name, code)); $('to').add(new Option(l.name, code)); }
+$('from').onchange = () => { const v = $('from').value; setLangs(v, v !== to ? to : from !== 'auto' ? from : AUTO[v]); };
+$('to').onchange = () => { const v = $('to').value; setLangs(v === from ? to : from, v); };
+$('flip').onclick = () => from !== 'auto' && setLangs(to, from);
+
+function setLangs(a, b) {
+  const spokenChanged = a !== from;
+  [from, to] = [a, b];
+  localStorage.spoken = a; localStorage.target = b;
+  $('from').value = a; $('to').value = b;
+  $('to').hidden = $('flip').hidden = a === 'auto';
+  $('autoNote').hidden = a !== 'auto';
+  $('type').placeholder = a === 'auto' ? 'Type in any of the three languages' : `Type in ${LANGS[a].name}, press Enter to keep it`;
+  if (spokenChanged) { dropDraft(); session?.restart?.(); }
+  checkPacks().catch(e => say('Could not check languages: ' + e.message, true));
+}
+
+/* ---------- Telling English, Russian and Ukrainian apart ---------- */
+let detecting = null;
+function detector() {
+  detecting ??= LanguageDetector.create({ expectedInputLanguages: Object.keys(LANGS) });
+  detecting.catch(() => detecting = null);
+  return detecting;
+}
+// Everyday words written differently in the two languages
+const UK_WORDS = new Set('добре дуже треба де що чому хто буде можна дякую або але бо теж вже ще немає можу як ні це чи коли зараз тоді ласка добрий доброго мене краще гарно гарна гарний скільки цим цього є знаходиться потрібно потрібна він вона вони воно також навіть тільки завжди ніколи зі від після привіт вибачте будь'.split(' '));
+const RU_WORDS = new Set('да нет что это как и или очень хорошо спасибо привет пожалуйста если только уже меня когда где кто ещё еще есть был была было они мы вы сейчас тоже нужно можно нельзя потом здесь почему конечно добрый'.split(' '));
+const wordsOf = t => (t ?? '').toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+
+async function chances(text) {
+  const out = { en: 0, ru: 0, uk: 0 };
+  if (!wordsOf(text).length) return out;
+  for (const d of await (await detector()).detect(text)) if (d.detectedLanguage in out) out[d.detectedLanguage] = d.confidence;
+  return out;
+}
+function slavic(text, c) {     // Russian or Ukrainian? Letters and common words settle what the detector finds too short
+  const w = wordsOf(text), hits = set => Math.min(2, w.filter(x => set.has(x)).length);
+  return { ru: c.ru + hits(RU_WORDS) + /[ыэъё]/i.test(text), uk: c.uk + hits(UK_WORDS) + /[іїєґ]/i.test(text) };
+}
+const latin = t => { const l = (t.match(/[a-z]/gi) ?? []).length, c = (t.match(/[а-яёіїєґ]/gi) ?? []).length; return l + c ? l / (l + c) : 0; };
+
+// The same sound was heard by all three recognisers. The Ukrainian one also writes Russian as Russian and
+// English in Latin letters, so what it wrote says most about which language was really spoken.
+async function judge(heard) {
+  const wide = heard.uk || heard.ru || '', [cw, ce] = await Promise.all([chances(wide), chances(heard.en)]);
+  const score = slavic(wide, cw), n = t => wordsOf(t).length;
+  if (heard.uk && heard.ru) {
+    const a = wordsOf(heard.uk).map(x => x.replace(/ё/g, 'е')), b = new Set(wordsOf(heard.ru).map(x => x.replace(/ё/g, 'е')));
+    if (a.filter(x => b.has(x)).length / a.length > .8) score.ru += .3; else score.uk += .3;
+  }
+  const foreign = latin(wide);
+  score.ru *= 1 - foreign; score.uk *= 1 - foreign;
+  score.en = heard.en || foreign > .5 ? ce.en + foreign + Math.max(-1, Math.min(1, (n(heard.en) - n(wide)) / 4)) : 0;
+  const [best, next] = Object.entries(score).sort((x, y) => y[1] - x[1]);
+  return { lang: best[0], score: best[1], lead: best[1] - next[1] };
+}
+
+/* ---------- Transcript ---------- */
+function newLine(extra) { return { t: 0, end: 0, from, to, src: '', dst: '', ...extra }; }
+
+function addRow(line) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  const when = document.createElement(line.typed ? 'span' : 'button');
+  when.className = 'when';
+  when.textContent = line.typed ? 'Typed' : mmss(line.t);
+  if (!line.typed) { when.title = 'Play from here'; when.onclick = () => playAt(line.t); }
+  row.append(when);
+  const cell = (cls, lang) => {
+    const box = document.createElement('div'), tag = document.createElement('small'), p = document.createElement('p');
+    tag.textContent = LANGS[lang].name; p.className = cls; p.lang = lang;
+    box.append(tag, p); row.append(box);
+    p.tag = tag;
+    return p;
+  };
+  const els = { row, src: cell('src', line.from), dst: cell('dst', line.to) };
+  els.src.textContent = line.src; els.dst.textContent = line.dst;
+  rows.set(line, els);
+  $('empty').hidden = true;
+  stick(() => $('log').append(row));
+  $('log').classList.toggle('both', from === 'auto' || new Set(doc.lines.map(l => l.from + l.to)).size > 1);   // label rows once languages are mixed
+}
+
+function stick(change) {
+  const log = $('log'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
+  change();
+  if (atEnd) log.scrollTop = log.scrollHeight;
+}
+
+function setSrc(line, text, now = false) {
+  line.src = text;
+  if (!rows.has(line)) {
+    doc.lines.push(line); addRow(line); rows.get(line).row.classList.add('live');
+    line.steady = { past: [], shown: [], wrong: 0, now };
+  }
+  clearTimeout(line.steady.timer);
+  line.steady.timer = setTimeout(settle, 700, line);
+  stick(() => rows.get(line).src.textContent = text);
+  translate(line);
+}
+
+function relabel(line, lang) {       // it turned out to be another language
+  if (line.from === lang) return;
+  Object.assign(line, { from: lang, to: AUTO[lang], dst: '' });
+  Object.assign(line.steady, { past: [], shown: [], wrong: 0 });
+  const { src, dst } = rows.get(line);
+  for (const [p, l] of [[src, line.from], [dst, line.to]]) { p.lang = l; p.tag.textContent = LANGS[l].name; }
+  dst.textContent = '';
+}
+
+function setDst(line, text) {
+  line.dst = text;
+  const els = rows.get(line);
+  if (!els) return;
+  if (line.steady) text = hold(line.steady, text);
+  if (els.dst.textContent !== text) stick(() => els.dst.textContent = text);
+  if (line === doc.lines.at(-1)) showSubs();
+}
+
+// Every new word can change the ending or order of the ones before it. So while a line is live, a word is
+// shown only once 3 translations in a row agree on it, and shown words change only if 4 in a row disagree.
+// On test sentences that cut rewritten words from 1.47 to 0.15 per word, for about 2.6 words of delay.
+function hold(st, text) {
+  const all = text.match(/\S+\s*/g) ?? [];
+  const same = (a, b) => { let i = 0; while (i < a.length && i < b.length && a[i].trim() === b[i].trim()) i++; return i; };
+  if (st.now) { st.now = false; st.shown = all; st.past = [all, all]; return text; }
+  st.past = [...st.past, all].slice(-3);
+  const agreed = st.past.length < 3 ? 0 : Math.min(...st.past.map(p => same(p, all)));
+  const kept = same(st.shown, all);
+  if (kept === st.shown.length) {
+    st.wrong = 0;
+    if (agreed > kept) st.shown = all.slice(0, agreed);
+  } else if (++st.wrong >= 4) {
+    st.wrong = 0;
+    st.shown = all.slice(0, Math.max(agreed, kept));
+  }
+  return st.shown.join('').trim();
+}
+function settle(line) {      // the speaker paused: show everything so far
+  if (!line.steady || queue.has(line)) return;
+  line.steady.shown = line.dst.match(/\S+\s*/g) ?? [];
+  stick(() => rows.get(line).dst.textContent = line.dst);
+  if (line === doc.lines.at(-1)) showSubs();
+}
+
+function keep(line) {       // the line is final
+  clearTimeout(line.steady.timer);
+  delete line.steady;
+  rows.get(line).row.classList.remove('live');
+  if (!doc.title) { doc.title = line.src.slice(0, 60); $('title').value = doc.title; }
+  save(doc);
+  line.saveDoc = doc;        // save again once its translation is in
+  translate(line);
+}
+
+/* ---------- Typing ---------- */
+let typed = Promise.resolve();
+$('type').oninput = () => {
+  const box = $('type'), text = box.value;
+  box.style.height = '44px';
+  box.style.height = Math.min(140, box.scrollHeight + 2) + 'px';
+  typed = typed.then(async () => {
+    if (!text.trim()) return dropDraft();
+    let a = from, b = to;
+    if (a === 'auto') {
+      const s = slavic(text, await chances(text));
+      a = latin(text) > .5 ? 'en' : s.uk > s.ru ? 'uk' : 'ru';
+      b = AUTO[a];
+    }
+    if (draft && draft.from !== a && from === 'auto') relabel(draft, a);
+    else if (draft && (draft.from !== a || draft.to !== b)) dropDraft();
+    draft ??= newLine({ typed: true, t: now(), from: a, to: b });
+    setSrc(draft, text);
+  }).catch(e => say('Could not translate that: ' + e.message, true));
+};
+$('type').onkeydown = e => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+  e.preventDefault();
+  $('type').value = ''; $('type').style.height = '44px';
+  typed = typed.then(endDraft);
+};
+function dropDraft() {
+  if (!draft) return;
+  clearTimeout(draft.steady.timer);
+  queue.delete(draft);
+  doc.lines = doc.lines.filter(l => l !== draft);
+  rows.get(draft).row.remove();
+  draft = null;
+  $('empty').hidden = doc.lines.length > 0;
+}
+function endDraft() {
+  if (!draft) return;
+  const line = draft;
+  draft = null;
+  line.src = line.src.trim();
+  keep(line);
+}
+
+/* ---------- Listening and recording ---------- */
+// Only words in the alphabet of that language. A stronger push than 2 makes Chrome hear names nobody said.
+const customWords = lang => [...new Set($('words').value.split(/[,\n]/).map(w => w.trim()).filter(Boolean))]
+  .filter(w => /[а-яёіїєґ]/i.test(w) === (lang !== 'en')).slice(0, 100).map(w => new SpeechRecognitionPhrase(w, 2));
+$('words').value = localStorage.words ?? '';
+$('words').oninput = () => localStorage.words = $('words').value;
+
+let session = null;   // { doc, stream, track, rec, recorder, meter, offset, t0, quickEnds }
+const now = () => session?.t0 ? session.offset + (performance.now() - session.t0) / 1000 : doc.duration;
+
+async function listen(kind) {
+  if (session) return;
+  if (!SR) return say('This browser has no speech recognition. Use desktop Chrome.', true);
+  player.pause();
+  const s = session = { doc, quickEnds: 0, offset: doc.duration, ctx: new AudioContext() };   // created in the click so Chrome lets it run
+  controls();
+  try {
+    s.stream = kind === 'mic'
+      ? await navigator.mediaDevices.getUserMedia({ audio: true })
+      : await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: 1 }, systemAudio: 'include',
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },   // those are for microphones
+        });
+    if (session !== s) return s.stream.getTracks().forEach(t => t.stop());
+    s.track = s.stream.getAudioTracks()[0];
+    if (!s.track) throw new Error('No sound was shared. Try again and turn on "Also share audio".');
+    s.track.onended = () => session === s && stop();
+
+    const chunks = [], audio = new MediaStream([s.track]);
+    s.recorder = new MediaRecorder(audio, { audioBitsPerSecond: 48000 });
+    s.recorder.ondataavailable = e => chunks.push(e.data);
+    s.recorder.onstop = () => {
+      s.doc.audio.push({ start: s.offset, blob: new Blob(chunks, { type: s.recorder.mimeType }) });
+      save(s.doc);
+      controls();
+    };
+    s.meter = s.ctx.createAnalyser();
+    s.ctx.createMediaStreamSource(audio).connect(s.meter);
+    s.recorder.start();
+    s.t0 = performance.now();
+    s.timer = setInterval(tick, 25);
+    recognise(s);
+  } catch (e) {
+    if (session === s) stop();
+    say({
+      NotAllowedError: kind === 'mic' ? 'Microphone is blocked. Allow it from the icon in the address bar.' : 'Sharing was cancelled.',
+      NotFoundError: 'No microphone found.',
+    }[e.name] || e.message, true);
+  }
+}
+
+async function recognise(s) {
+  if (from === 'auto') return listenToAll(s);
+  const a = from;
+  const local = SR.available ? (await SR.available(onPc(a)).catch(() => '')) === 'available' : false;
+  if (session !== s) return;
+  if (a !== from) return recognise(s);       // swapped meanwhile
+  const rec = s.rec = new SR(), began = performance.now();
+  let fatal = '', done = 0, heard = false, pause;
+  rec.lang = LANGS[a].speech;
+  rec.continuous = rec.interimResults = true;
+  rec.unspokenPunctuation = true;            // the translator is much better with full sentences
+  if (local) {
+    rec.processLocally = true;
+    if (window.SpeechRecognitionPhrase && !s.noWords) rec.phrases = customWords(a);
+  }
+
+  const times = [];                          // when each word since the last finished sentence was first heard
+  const hear = (text, split, word = 0) => {
+    live ??= newLine({ t: Math.max(s.offset, doc.lines.at(-1)?.end ?? 0, (times[word] ?? now()) - .6), from: a, to: to === a ? from : to });
+    if (live.src === text) return;
+    heard = true;
+    setSrc(live, text, split);               // after a split these words were already on screen, in the line above
+    // Chrome ends sentences by itself, but Google's service hardly ever does, so there a pause ends the line.
+    // The recogniser keeps running (restarting it loses words); the words already kept are skipped from now on.
+    clearTimeout(pause);
+    pause = setTimeout(() => {
+      if (!live || s.rec !== rec) return;
+      cut = words(total).length; cutWord = plain(words(total).at(-1));
+      finish(times.at(-1) + .3);
+    }, local ? 3000 : text.length > 160 ? 500 : 700);
+  };
+  let total = '', cut = 0, cutWord = '';
+  const words = text => text.split(/\s+/).filter(Boolean), plain = w => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const rest = text => {
+    if (!cut) return text;
+    const all = words(text);
+    // Earlier words can still be revised ("ten" becomes "10:00"), so look for the last kept word nearby.
+    const shift = [0, -1, 1, -2, 2, -3, 3].find(d => all[cut - 1 + d] && plain(all[cut - 1 + d]) === cutWord) ?? 0;
+    return all.slice(cut + shift).join(' ');
+  };
+  rec.onstart = () => say(`Listening to ${LANGS[a].name}, ${local ? 'on this computer' : "through Google's online speech service"}`);
+  const take = results => {
+    later = 0;
+    if (session !== s) return;
+    let interim = '', split = false;
+    const heardWords = words([...results].slice(done).map(r => r[0].transcript).join(' ')).length;
+    while (times.length < heardWords) times.push(now());
+    for (let i = done; i < results.length; i++) {
+      const text = results[i][0].transcript.trim();
+      if (results[i].isFinal) {
+        const fresh = rest(text), n = words(text).length;
+        done = i + 1;
+        if (fresh) { split = !!live; hear(fresh, false, cut); finish(times[n - 1] + .3); }   // otherwise it was already kept after a pause
+        cut = Math.max(0, cut - n);
+        times.splice(0, n);
+      } else if (text) interim += (interim ? ' ' : '') + text;
+    }
+    total = interim;
+    if (rest(interim)) hear(rest(interim), split, cut);
+  };
+  // Chrome sends a finished sentence first and the words after it a few ms later. Wait for both.
+  let later = 0, latest;
+  rec.onresult = e => {
+    latest = e.results;
+    if (later) return;
+    if (latest[done]?.isFinal) later = setTimeout(() => take(latest), 40);
+    else take(latest);
+  };
+  s.restart = () => rec.stop();              // its onend starts again in the new language
+  s.flush = () => { if (later) { clearTimeout(later); take(latest); } };
+  rec.onerror = e => {
+    if (e.error === 'phrases-not-supported') s.noWords = true;
+    fatal = {
+      'not-allowed': 'Chrome blocked speech recognition on this page.',
+      'service-not-allowed': 'Chrome blocked speech recognition on this page.',
+      'audio-capture': 'Chrome could not read the sound.',
+      'network': `${LANGS[a].name} speech needs the internet, and Chrome could not reach it.`,
+      'language-not-supported': `Chrome cannot recognise spoken ${LANGS[a].name} here.`,
+    }[e.error] || '';
+  };
+  rec.onend = () => {
+    if (session !== s) return;
+    s.flush();
+    clearTimeout(pause);
+    finish();
+    s.quickEnds = a === from && !heard && performance.now() - began < 1000 ? s.quickEnds + 1 : 0;
+    if (fatal || s.quickEnds > 4) { stop(); return say(fatal || 'Speech recognition keeps stopping. Try again.', true); }
+    recognise(s);                            // Chrome ends sessions after silence; carry on
+  };
+  try { rec.start(s.track); } catch (e) { stop(); say(e.message, true); }
+}
+
+// Automatic mode: every phrase is heard by an English, a Russian and a Ukrainian recogniser at once, and the
+// most believable one wins. They are started fresh for each phrase. The sound reaches them half a second late,
+// so they are ready before the first word arrives, and nothing is sent anywhere while it is quiet.
+const LATE = .5;
+
+async function listenToAll(s) {
+  const langs = Object.keys(LANGS), offline = {};
+  for (const l of langs) offline[l] = (await speechState(l)) === 'available';
+  if (session !== s) return;
+  if (from !== 'auto') return recognise(s);
+  let phrase = null, phrases = [], loud = 0, quietFrom = 0, floor = .01, warned = false;
+  const input = s.ctx.createMediaStreamSource(new MediaStream([s.track])), late = s.ctx.createDelay(1);
+  late.delayTime.value = LATE;
+  input.connect(late);
+
+  function begin() {
+    const p = phrase = { t: Math.max(s.offset, now() - .2), began: performance.now(), heard: {}, recs: [], left: langs.length };
+    phrases.push(p);
+    p.gate = s.ctx.createGain();
+    p.gate.gain.value = 0;
+    p.gate.gain.setValueAtTime(1, Math.max(s.ctx.currentTime, quietFrom));      // not before the last phrase has passed
+    const out = s.ctx.createMediaStreamDestination();
+    late.connect(p.gate).connect(out);
+    for (const l of langs) {
+      const rec = new SR();
+      p.recs.push(rec);
+      rec.lang = LANGS[l].speech;
+      rec.continuous = rec.interimResults = rec.unspokenPunctuation = true;
+      if (offline[l]) {
+        rec.processLocally = true;
+        if (window.SpeechRecognitionPhrase && !s.noWords) rec.phrases = customWords(l);
+      }
+      rec.onresult = e => {
+        p.heard[l] = [...e.results].map(r => r[0].transcript.trim()).join(' ').trim();
+        look(p);
+      };
+      rec.onerror = e => {
+        if (e.error === 'phrases-not-supported') s.noWords = true;
+        if (warned || session !== s || ['no-speech', 'aborted', 'phrases-not-supported'].includes(e.error)) return;
+        warned = true;
+        say(e.error === 'network' ? `Recognising ${LANGS[l].name} needs the internet, and Chrome could not reach it. The other languages keep working.`
+          : `Chrome could not recognise ${LANGS[l].name} (${e.error}). The other languages keep working.`, true);
+      };
+      rec.onend = () => { if (!--p.left) look(p, true); };
+      try { rec.start(out.stream.getAudioTracks()[0]); } catch (e) { p.left--; }
+    }
+  }
+  function end() {
+    const p = phrase;
+    phrase = null;
+    p.end = now() - .3;
+    quietFrom = s.ctx.currentTime + LATE - .15;
+    p.gate.gain.setValueAtTime(0, quietFrom);
+    setTimeout(() => {                         // a little quiet after the last word helps short words come through
+      p.recs.forEach(r => r.stop());
+      setTimeout(() => look(p, true), 1500);   // in case one of them never answers
+    }, 600);
+  }
+
+  // Decide the language and show the line. Once shown, change it only if another language is clearly better.
+  async function look(p, last = false) {
+    p.last ||= last;
+    if (p.busy) { p.again = true; return; }
+    p.busy = true;
+    do {
+      p.again = false;
+      const heard = { ...p.heard }, v = await judge(heard);
+      if (p.closed) return;
+      const myTurn = p.last || p === phrases.find(x => !x.line);                  // keep lines in the order they were said
+      if (!p.line && !(myTurn && (p.last ? v.score > .3 : v.score > .8 && v.lead > .4))) continue;
+      const lang = p.line && v.lead < .5 && !p.last ? p.line.from : v.lang;
+      const text = heard[lang] || (lang === 'ru' && latin(heard.uk ?? '') < .5 && heard.uk);   // the Ukrainian one writes Russian too
+      if (!text) continue;
+      p.line ??= newLine({ t: p.t, from: lang, to: AUTO[lang] });
+      if (rows.has(p.line)) relabel(p.line, lang);
+      if (p.line.src !== text || !p.line.dst) setSrc(p.line, text);
+    } while (p.again);
+    p.busy = false;
+    if (p.last) close(p);
+  }
+  function close(p) {
+    if (p.closed) return;
+    p.closed = true;
+    phrases = phrases.filter(x => x !== p);
+    p.recs.forEach(r => r.abort());
+    p.gate.disconnect();
+    if (p.line) { p.line.end = Math.max(p.line.t, p.end ?? now()); keep(p.line); }
+    phrases.forEach(x => x.line || look(x));
+  }
+
+  s.hearLevel = level => {                     // called 40 times a second with the loudness
+    const t = performance.now();
+    floor = level < floor ? level : Math.min(.02, floor * 1.002);
+    if (level > Math.max(.006, floor * 3)) {
+      loud = t;
+      if (!phrase) begin();
+    } else if (phrase && t - loud > (t - phrase.began > 10000 ? 350 : 600)) end();   // long speech is cut at shorter pauses
+  };
+
+  say('Listening for English, Russian and Ukrainian. Speech is also sent to Google to recognise Ukrainian');
+  s.flush = () => {
+    s.hearLevel = null;
+    phrases.slice().forEach(close);
+    input.disconnect(); late.disconnect();
+  };
+  s.restart = () => { s.flush(); s.flush = s.restart = null; recognise(s); };
+}
+
+function finish(end = now()) {
+  if (!live) return;
+  const line = live;
+  live = null;
+  line.end = Math.max(line.t, Math.min(end, now()));
+  keep(line);
+}
+
+function stop() {
+  const s = session;
+  if (!s) return;
+  s.flush?.();
+  finish();
+  if (s.t0) s.doc.duration = now();
+  session = null;
+  clearInterval(s.timer);
+  s.rec?.abort();
+  if (s.recorder?.state === 'recording') s.recorder.stop();
+  s.stream?.getTracks().forEach(t => t.stop());
+  s.ctx?.close();
+  say(readyText());
+  controls();
+}
+
+$('micBtn').onclick = () => listen('mic');
+$('pcBtn').onclick = () => listen('pc');
+$('stopBtn').onclick = stop;
+
+function controls() {
+  const on = !!session;
+  $('micBtn').hidden = $('pcBtn').hidden = on;
+  $('stopBtn').hidden = !on;
+  $('playBtn').disabled = on || !doc.audio.length;
+  draw();
+}
+
+/* ---------- Waveform ---------- */
+const wave = $('wave'), pen = wave.getContext('2d'), samples = new Float32Array(1024);
+
+function tick() {
+  session.meter.getFloatTimeDomainData(samples);
+  let sum = 0;
+  for (const x of samples) sum += x * x;
+  const loudness = Math.sqrt(sum / samples.length);
+  session.hearLevel?.(loudness);
+  const level = +Math.min(1, loudness * 5).toFixed(2);
+  if (doc.peaks.length >= Math.floor(now() * 10)) return;
+  const want = Math.floor(now() * 10);       // ten bars a second, even if timers were delayed
+  while (doc.peaks.length < want) doc.peaks.push(level);
+  draw();
+}
+
+function draw() {
+  const w = wave.clientWidth, h = wave.clientHeight, dpr = devicePixelRatio;
+  wave.width = Math.round(w * dpr); wave.height = Math.round(h * dpr);
+  pen.scale(dpr, dpr);
+  const n = Math.floor(w / 4), all = doc.peaks, pos = position(), played = doc.duration ? pos / doc.duration : 0;
+  for (let i = 0; i < n; i++) {
+    let v = 0;
+    if (session) v = all[all.length - n + i] ?? 0;
+    else for (let k = Math.floor(i / n * all.length), end = Math.max(k + 1, Math.floor((i + 1) / n * all.length)); k < end; k++) v = Math.max(v, all[k] ?? 0);
+    const bar = Math.max(2, v * h);
+    pen.fillStyle = session || i / n < played ? '#5fd0b5' : '#4b514e';
+    pen.fillRect(i * 4, (h - bar) / 2, 2, bar);
+  }
+  $('clock').textContent = mmss(session ? now() : pos || doc.duration);
+}
+addEventListener('resize', draw);
+
+/* ---------- Playback ---------- */
+const player = new Audio();
+let part = null;      // the recording piece loaded in the player
+const position = () => part ? part.start + player.currentTime : 0;
+
+function playAt(t) {
+  if (session || !doc.audio.length) return;
+  const next = doc.audio.findLast(a => a.start <= t + .01) ?? doc.audio[0];
+  if (next !== part) { URL.revokeObjectURL(player.src); part = next; player.src = URL.createObjectURL(part.blob); }
+  player.currentTime = Math.max(0, t - part.start);
+  player.play().catch(e => e.name !== 'AbortError' && say('Could not play: ' + e.message, true));
+}
+function unload() { player.pause(); player.removeAttribute('src'); part = null; mark(); }
+function mark() {
+  const t = position(), on = part && !player.paused;
+  for (const l of doc.lines) rows.get(l)?.row.classList.toggle('playing', !!on && !l.typed && t >= l.t - .05 && t < l.end);
+}
+player.ontimeupdate = () => { mark(); draw(); };
+player.onplay = player.onpause = () => {
+  $('playBtn').querySelector('use').setAttribute('href', player.paused ? '#i-play' : '#i-pause');
+  $('playBtn').ariaLabel = player.paused ? 'Play recording' : 'Pause';
+  mark();
+};
+player.onended = () => {
+  const next = doc.audio[doc.audio.indexOf(part) + 1];
+  if (next) playAt(next.start); else { unload(); draw(); }
+};
+$('playBtn').onclick = () => !player.paused ? player.pause() : part ? player.play() : playAt(0);
+wave.onclick = e => playAt(e.offsetX / wave.clientWidth * doc.duration);
+
+/* ---------- Floating subtitles ---------- */
+let pip = null;
+$('subs').hidden = !('documentPictureInPicture' in window);
+$('subs').onclick = async () => {
+  if (pip) return pip.close();
+  pip = await documentPictureInPicture.requestWindow({ width: 760, height: 168 });
+  pip.document.head.innerHTML = `<title>Subtitles</title><style>
+    html,body{height:100%;margin:0} body{display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;padding:12px 24px 16px;box-sizing:border-box;background:#0d0e0e;color:#eceeed;font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+    p{margin:0;flex:none;font-size:clamp(20px,4vw,40px);line-height:1.3;font-weight:600} #a{color:#838a87}</style>`;
+  pip.document.body.innerHTML = '<p id="a"></p><p id="b">Subtitles appear here</p>';
+  pip.addEventListener('pagehide', () => pip = null);
+  showSubs();
+};
+function showSubs() {
+  if (!pip || !doc.lines.length) return;
+  const text = l => l ? rows.get(l).dst.textContent : '';
+  pip.document.getElementById('a').textContent = text(doc.lines.at(-2));
+  pip.document.getElementById('b').textContent = text(doc.lines.at(-1));
+}
+
+/* ---------- Export ---------- */
+const stamp = s => new Date(s * 1000).toISOString().slice(11, 23).replace('.', ',');
+$('export').onclick = async e => {
+  const kind = e.target.dataset.x;
+  if (!kind) return;
+  $('export').open = false;
+  if (!doc.lines.length && !doc.audio.length) return say('This session is empty.', true);
+  if (kind === 'copy') {
+    await navigator.clipboard.writeText(doc.lines.map(l => l.dst).join('\n'));
+    return say('Translation copied');
+  }
+  if (kind === 'txt') {
+    return file(new Blob([doc.lines.map(l => `${l.typed ? '' : `[${mmss(l.t)}] `}${l.src}\n${l.dst}\n`).join('\n')], { type: 'text/plain' }), 'txt');
+  }
+  if (kind === 'srt') {
+    const spoken = doc.lines.filter(l => !l.typed);
+    if (!spoken.length) return say('Subtitles need something recorded first.', true);
+    return file(new Blob([spoken.map((l, i) => `${i + 1}\n${stamp(l.t)} --> ${stamp(Math.max(l.end, l.t + 1))}\n${l.dst}\n`).join('\n')], { type: 'application/x-subrip' }), 'srt');
+  }
+  if (!doc.audio.length) return say('There is no recording in this session.', true);
+  doc.audio.forEach((a, i) => file(a.blob, 'webm', doc.audio.length > 1 ? ` ${i + 1}` : ''));
+};
+function file(blob, ext, extra = '') {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = (doc.title || 'Session').replace(/[\\/:*?"<>|\n]/g, ' ').trim() + extra + '.' + ext;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+/* ---------- Saved sessions (kept in this browser only) ---------- */
+let db = null;
+const ask = req => new Promise((ok, no) => { req.onsuccess = () => ok(req.result); req.onerror = () => no(req.error); });
+const store = mode => db.transaction('docs', mode).objectStore('docs');
+
+function save(d) {
+  if (d.deleted) return;
+  if (!docs.includes(d)) docs.unshift(d);
+  list();
+  const lines = d.lines.filter(l => l !== draft).map(({ t, end, from, to, src, dst, typed }) => ({ t, end, from, to, src, dst, typed }));
+  if (db) ask(store('readwrite').put({ ...d, lines })).catch(e => say('Could not save: ' + e.message, true));
+}
+
+function show(d) {
+  stop(); endDraft();
+  $('type').value = '';
+  if (doc) unload();
+  doc = d;
+  $('log').querySelectorAll('.row').forEach(r => r.remove());
+  $('log').classList.remove('both');
+  $('empty').hidden = d.lines.length > 0;
+  $('title').value = d.title;
+  d.lines.forEach(l => { addRow(l); if (!l.dst) translate(l); });
+  document.body.classList.remove('side');
+  controls(); list();
+}
+const blank = () => ({ id: Date.now(), title: '', lines: [], audio: [], peaks: [], duration: 0 });
+
+async function remove(d) {
+  if (!confirm(`Delete "${d.title || 'Untitled'}" and its recording? This cannot be undone.`)) return;
+  if (d === doc) show(blank());
+  d.deleted = true;                           // a recording still being finished must not bring it back
+  docs = docs.filter(o => o !== d);
+  list();
+  if (db) await ask(store('readwrite').delete(d.id));
+}
+
+function list() {
+  const q = $('search').value.trim().toLowerCase();
+  const found = docs.filter(d => !q || (d.title + ' ' + d.lines.map(l => l.src + ' ' + l.dst).join(' ')).toLowerCase().includes(q));
+  $('list').replaceChildren(...found.map(d => {
+    const li = document.createElement('li'), b = document.createElement('button'), x = document.createElement('button');
+    const name = document.createElement('b'), meta = document.createElement('span');
+    name.textContent = d.title || 'Untitled';
+    meta.textContent = new Date(d.id).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + (d.duration ? `, ${mmss(d.duration)}` : '');
+    b.className = 'open'; b.ariaCurrent = String(d === doc);
+    b.append(name, meta);
+    b.onclick = () => d !== doc && show(d);
+    x.className = 'del'; x.ariaLabel = `Delete ${name.textContent}`;
+    x.innerHTML = '<svg class="i"><use href="#i-trash"/></svg>';
+    x.onclick = () => remove(d);
+    li.append(b, x);
+    return li;
+  }));
+  if (!found.length) $('list').innerHTML = `<li class="none">${q ? 'No matches' : 'Sessions are saved here, on this computer only'}</li>`;
+}
+$('new').onclick = () => { show(blank()); $('type').focus(); };
+$('search').oninput = list;
+$('title').onchange = () => { doc.title = $('title').value.trim(); if (docs.includes(doc)) save(doc); };
+$('menu').onclick = e => { e.stopPropagation(); document.body.classList.toggle('side'); };
+
+/* ---------- Shortcuts and start ---------- */
+addEventListener('click', e => {
+  for (const id of ['export', 'names']) if (!$(id).contains(e.target)) $(id).open = false;
+  if (!e.target.closest('aside')) document.body.classList.remove('side');
+});
+addEventListener('keydown', e => {
+  if (e.altKey && e.code === 'KeyS') { e.preventDefault(); $('flip').click(); }
+  if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); session ? stop() : listen('mic'); }
+});
+addEventListener('beforeunload', e => { if (session) e.preventDefault(); });
+
+(async () => {
+  show(blank());
+  setLangs(from, to);
+  try {
+    const req = indexedDB.open('live-translator', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('docs', { keyPath: 'id' });
+    db = await ask(req);
+    docs.push(...(await ask(store('readonly').getAll())).reverse());
+    list();
+  } catch (e) { say('Sessions cannot be saved in this browser: ' + e.message, true); }
+})();
+</script>
+</body>
+</html>
